@@ -7771,6 +7771,18 @@ const (
 	normalizedProjectionInProgStatus = "in_progress"
 )
 
+// Bound only the optional quota lookup. The aggregator waits for every
+// adapter before the refresh can collect tmux state.
+type projectionQuotaAdapter struct {
+	adapters.SignalAdapter
+}
+
+func (a projectionQuotaAdapter) Collect(ctx context.Context) (*adapters.SignalBatch, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return a.SignalAdapter.Collect(ctx)
+}
+
 // RefreshNormalizedProjection collects normalized work/coordination state,
 // persists the current runtime projection slice atomically, and publishes
 // durable attention events derived from the normalized result.
@@ -7791,7 +7803,7 @@ func RefreshNormalizedProjection(ctx context.Context, store *state.Store, projec
 	aggregator.RegisterAdapter(adapters.NewWorkCoordinationAdapter(
 		adapters.DefaultWorkCoordinationAdapterConfig(resolvedProjectDir),
 	))
-	aggregator.RegisterAdapter(adapters.NewCAAMQuotaAdapter())
+	aggregator.RegisterAdapter(projectionQuotaAdapter{adapters.NewCAAMQuotaAdapter()})
 
 	signals, err := aggregator.Collect(ctx)
 	if err != nil {

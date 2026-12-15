@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Dicklesworthstone/ntm/internal/agent"
@@ -3309,6 +3310,52 @@ func TestApplySnapshotSourceHealth(t *testing.T) {
 	if len(output.DegradedSources) != 1 || output.DegradedSources[0] != "beads" {
 		t.Fatalf("DegradedSources = %v, want [beads]", output.DegradedSources)
 	}
+}
+
+type stalledQuotaAdapter struct {
+	*adapters.CAAMQuotaAdapter
+}
+
+func (stalledQuotaAdapter) Available(context.Context) bool { return true }
+
+func (stalledQuotaAdapter) Collect(ctx context.Context) (*adapters.SignalBatch, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestProjectionQuotaTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		quota := projectionQuotaAdapter{stalledQuotaAdapter{adapters.NewCAAMQuotaAdapter()}}
+		agg := adapters.NewSignalAggregator(0)
+		agg.RegisterAdapter(quota)
+		start := time.Now()
+		signals, err := agg.Collect(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(start); elapsed != 3*time.Second || ctx.Err() != nil {
+			t.Fatalf("quota took %v, parent error = %v", elapsed, ctx.Err())
+		}
+		if errs := signals.CollectionErrors; len(errs) != 1 || !errors.Is(errs[0], context.DeadlineExceeded) {
+			t.Fatalf("collection errors = %v, want quota timeout", errs)
+		}
+		want := map[string]bool{"quota_status": true, "account_rotation": true}
+		for _, feature := range signals.DegradedFeatures {
+			if !want[feature.Feature] || len(feature.AffectedBy) != 1 || feature.AffectedBy[0] != "caam_quota" {
+				t.Fatalf("unexpected degraded feature: %+v", feature)
+			}
+			delete(want, feature.Feature)
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing degraded features: %v", want)
+		}
+		cancel()
+		if _, err := quota.Collect(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Collect after cancellation = %v, want context.Canceled", err)
+		}
+	})
 }
 
 func TestSnapshotQuotaFromRuntime(t *testing.T) {

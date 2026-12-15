@@ -248,6 +248,7 @@ func ComputeDegradedFeatures(health *SourceHealthSection) []DegradedFeature {
 		"work_coordination": {"work_section", "coordination_section", "bead_triage"},
 		"tmux":              {"session_list", "agent_detection", "pane_output"},
 		"caut":              {"quota_status", "account_rotation"},
+		"caam_quota":        {"quota_status", "account_rotation"},
 		"beads":             {"work_section", "bead_triage", "dependency_graph"},
 		"mail":              {"coordination_section", "agent_mail_status"},
 		"alerts":            {"alerts_section", "incident_detection"},
