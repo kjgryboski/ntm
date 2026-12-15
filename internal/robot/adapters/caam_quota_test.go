@@ -61,6 +61,30 @@ func TestCAAMQuotaAdapterNormalizesProfiles(t *testing.T) {
 	}
 }
 
+func TestSummarizeAccountQuotaNextReset(t *testing.T) {
+	const whole = "2026-09-07T12:00:00Z"
+	const earlier = "2026-09-07T13:00:00.123456789+02:00"
+	for _, tc := range []struct {
+		name, first, second, want string
+	}{
+		{"offset", whole, earlier, earlier},
+		{"whole before fraction", "2026-09-07T12:00:00.000000001Z", whole, whole},
+		{"invalid first", "0000-bad", whole, whole},
+		{"invalid second", whole, "2026-02-30T00:00:00Z", whole},
+		{"no valid reset", "", "not-a-time", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			summary := summarizeAccountQuota([]AccountQuota{
+				{Status: "ok", ResetAt: tc.first},
+				{Status: "warning", ResetAt: tc.second},
+			})
+			if summary.NextReset != tc.want || summary.HealthyAccounts != 1 || summary.WarningAccounts != 1 {
+				t.Errorf("summary = %+v, want next reset %q and both accounts counted", summary, tc.want)
+			}
+		})
+	}
+}
+
 func TestCAAMQuotaAdapterUsesUtilizationFallbackAndClamps(t *testing.T) {
 	runner := &fakeCAAMQuotaRunner{
 		available: true,

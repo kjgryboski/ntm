@@ -251,6 +251,7 @@ func clampQuotaPercent(value float64) float64 {
 
 func summarizeAccountQuota(accounts []AccountQuota) *QuotaSummary {
 	summary := &QuotaSummary{TotalAccounts: len(accounts)}
+	var earliest time.Time
 	for _, account := range accounts {
 		switch account.Status {
 		case "ok":
@@ -260,7 +261,12 @@ func summarizeAccountQuota(accounts []AccountQuota) *QuotaSummary {
 		case "exceeded":
 			summary.ExceededAccounts++
 		}
-		if account.ResetAt != "" && (summary.NextReset == "" || account.ResetAt < summary.NextReset) {
+		if account.ResetAt == "" {
+			continue
+		}
+		reset, err := time.Parse(time.RFC3339Nano, account.ResetAt)
+		if err == nil && (summary.NextReset == "" || reset.Before(earliest)) {
+			earliest = reset
 			summary.NextReset = account.ResetAt
 		}
 	}
